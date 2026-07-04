@@ -3,6 +3,7 @@
 .venv/
 __pycache__/
 *.pyc
+*.pdf
 .ipynb_checkpoints/
 
 deployment/huggingface_space/prediction_logs/

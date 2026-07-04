@@ -13,6 +13,10 @@ HF_MODEL_FILENAME = os.getenv("HF_MODEL_FILENAME", "model.joblib")
 HF_TOKEN = os.getenv("HF_TOKEN") or None
 PREDICTION_LOG_DIR = Path(os.getenv("PREDICTION_LOG_DIR", "/tmp/prediction_logs"))
 PREDICTION_LOG_PATH = PREDICTION_LOG_DIR / "prediction_inputs.csv"
+CLASS_LABELS = {
+    0: os.getenv("ENGINE_CLASS_0_LABEL", "Requires Maintenance"),
+    1: os.getenv("ENGINE_CLASS_1_LABEL", "Operating Normally"),
+}
 
 MODEL_FEATURES = [
     "engine_rpm",
@@ -93,18 +97,20 @@ def predict_engine_condition(input_dataframe: pd.DataFrame):
     model_input = create_engine_features(input_dataframe)
     model = load_model()
     predicted_class = int(model.predict(model_input)[0])
+    predicted_status = CLASS_LABELS.get(predicted_class, f"Class {predicted_class}")
 
     if hasattr(model, "predict_proba"):
         probabilities = model.predict_proba(model_input)[0]
         probability_output = {
-            f"engine_condition_{class_label}": float(probability)
+            CLASS_LABELS.get(int(class_label), f"Class {int(class_label)}"): float(probability)
             for class_label, probability in zip(model.classes_, probabilities)
         }
     else:
-        probability_output = {f"engine_condition_{predicted_class}": 1.0}
+        probability_output = {predicted_status: 1.0}
 
     result_summary = {
-        "Predicted engine_condition": predicted_class,
+        "Engine status": predicted_status,
+        "Predicted engine_condition class": predicted_class,
         "Model repository": HF_MODEL_REPO,
         "Saved input file": str(PREDICTION_LOG_PATH),
     }
@@ -121,13 +127,17 @@ st.title("Predictive Maintenance Engine Classifier")
 st.write(
     "Enter raw engine sensor readings. The app saves the inputs into a DataFrame, "
     "creates the engineered training features, loads the saved Random Forest model "
-    "from Hugging Face Model Hub, and returns the predicted `engine_condition`."
+    "from Hugging Face Model Hub, and classifies whether the engine requires "
+    "maintenance or is operating normally."
 )
 
 with st.sidebar:
     st.header("Model Configuration")
     st.write(f"Model repository: `{HF_MODEL_REPO}`")
     st.write(f"Model file: `{HF_MODEL_FILENAME}`")
+    st.write("Class label mapping:")
+    st.write(f"`0` → **{CLASS_LABELS[0]}**")
+    st.write(f"`1` → **{CLASS_LABELS[1]}**")
 
 col1, col2, col3 = st.columns(3)
 with col1:
@@ -163,6 +173,18 @@ if st.button("Predict Engine Condition", type="primary"):
         probability_output, model_input, result_summary = predict_engine_condition(
             input_dataframe
         )
+        engine_status = result_summary["Engine status"]
+        predicted_class = result_summary["Predicted engine_condition class"]
+
+        st.subheader("Engine Maintenance Decision")
+        if engine_status == "Requires Maintenance":
+            st.error(f"🔴 {engine_status}")
+        elif engine_status == "Operating Normally":
+            st.success(f"🟢 {engine_status}")
+        else:
+            st.info(f"Predicted status: {engine_status}")
+        st.caption(f"Raw model class: engine_condition = {predicted_class}")
+
         st.subheader("Prediction Summary")
         st.json(result_summary)
 

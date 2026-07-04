@@ -34,5 +34,13 @@
     "lub_oil_pressure_per_1000_rpm",
     "fuel_pressure_per_1000_rpm",
     "rpm_fuel_pressure_interaction"
-  ]
+  ],
+  "class_label_mapping": {
+    "0": "Requires Maintenance",
+    "1": "Operating Normally"
+  },
+  "class_label_env_vars": {
+    "ENGINE_CLASS_0_LABEL": "Override display label for engine_condition class 0",
+    "ENGINE_CLASS_1_LABEL": "Override display label for engine_condition class 1"
+  }
 }
