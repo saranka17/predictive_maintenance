@@ -1,0 +1,14 @@
+.DS_Store
+.env
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+deployment/huggingface_space/prediction_logs/
+deployment/huggingface_space/sample_prediction_inputs.csv
+mlruns/
+
+Backup.ipynb
+Predictive_Maintainance_Saravanan_K_A copy.ipynb
+NewsFindr_Saravanan_K_A.ipynb

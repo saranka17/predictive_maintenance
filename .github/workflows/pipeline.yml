@@ -1,0 +1,143 @@
+name: Predictive Maintenance ML Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ml-pipeline:
+    name: End-to-end machine learning workflow
+    runs-on: ubuntu-latest
+
+    env:
+      HF_USERNAME: ${{ secrets.HF_USERNAME }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Upgrade pip
+        run: python -m pip install --upgrade pip
+
+      - name: Configure optional Hugging Face settings
+        run: |
+          if [ -n "${{ secrets.HF_MODEL_REPO }}" ]; then
+            echo "HF_MODEL_REPO=${{ secrets.HF_MODEL_REPO }}" >> "$GITHUB_ENV"
+          fi
+          if [ -n "${{ secrets.HF_SPACE_REPO }}" ]; then
+            echo "HF_SPACE_REPO=${{ secrets.HF_SPACE_REPO }}" >> "$GITHUB_ENV"
+          fi
+          if [ -n "${{ secrets.HF_SPACE_PRIVATE }}" ]; then
+            echo "HF_SPACE_PRIVATE=${{ secrets.HF_SPACE_PRIVATE }}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Install machine learning dependencies
+        run: |
+          python -m pip install \
+            pandas \
+            numpy \
+            matplotlib \
+            scipy \
+            scikit-learn \
+            datasets \
+            huggingface_hub \
+            joblib \
+            mlflow \
+            python-dotenv \
+            streamlit \
+            nbconvert \
+            ipykernel
+
+      - name: Validate required project files
+        run: |
+          test -f "Predictive_Maintainance_Saravanan_K_A.ipynb"
+          test -f "data/engine_data.csv"
+
+      - name: Validate raw data can be loaded
+        run: |
+          python - <<'PY'
+          import pandas as pd
+
+          data = pd.read_csv("data/engine_data.csv")
+          required_columns = {
+              "Engine rpm",
+              "Lub oil pressure",
+              "Fuel pressure",
+              "Coolant pressure",
+              "lub oil temp",
+              "Coolant temp",
+              "Engine Condition",
+          }
+          missing_columns = required_columns - set(data.columns)
+          if missing_columns:
+              raise ValueError(f"Missing required columns: {sorted(missing_columns)}")
+          if data.empty:
+              raise ValueError("Raw data is empty.")
+          print("Raw data validation passed:", data.shape)
+          PY
+
+      - name: Execute notebook end-to-end
+        if: github.event_name != 'pull_request'
+        run: |
+          jupyter nbconvert \
+            --to notebook \
+            --execute Predictive_Maintainance_Saravanan_K_A.ipynb \
+            --output Predictive_Maintainance_Saravanan_K_A_executed.ipynb \
+            --ExecutePreprocessor.timeout=3600
+
+      - name: Validate deployment files were generated
+        run: |
+          test -f "deployment/huggingface_space/Dockerfile"
+          test -f "deployment/huggingface_space/requirements.txt"
+          test -f "deployment/huggingface_space/app.py"
+          test -f "deployment/huggingface_space/deployment_config.json"
+          test -f "deployment/huggingface_space/upload_space.py"
+          test -f "deployment/huggingface_space/README.md"
+          python -m py_compile deployment/huggingface_space/app.py deployment/huggingface_space/upload_space.py
+
+      - name: Push deployment files to Hugging Face Space
+        if: github.event_name != 'pull_request' && env.HF_TOKEN != ''
+        run: python deployment/huggingface_space/upload_space.py
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: predictive-maintenance-ml-artifacts
+          path: |
+            Predictive_Maintainance_Saravanan_K_A_executed.ipynb
+            predictive_maintenance/figures/
+            predictive_maintenance/experiments/*.csv
+            predictive_maintenance/models/huggingface_random_forest/
+            deployment/huggingface_space/
+          if-no-files-found: warn
+
+      - name: Commit generated updates back to main
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "ci: update generated ML artifacts [skip ci]"
+          branch: main
+          file_pattern: |
+            Predictive_Maintainance_Saravanan_K_A.ipynb
+            predictive_maintenance/
+            deployment/huggingface_space/
+            .github/workflows/pipeline.yml
